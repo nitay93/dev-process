@@ -1,0 +1,14 @@
+{
+  "name": "shared-dev-process",
+  "description": "A shared development process for Claude Code",
+  "owner": {
+    "name": "Maintainer"
+  },
+  "plugins": [
+    {
+      "name": "dev-process",
+      "source": "./",
+      "description": "A ship-change skill for code changes, the same in every repo"
+    }
+  ]
+}

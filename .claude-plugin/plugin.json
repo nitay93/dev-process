@@ -1,0 +1,8 @@
+{
+  "name": "dev-process",
+  "displayName": "Dev process",
+  "description": "Plan, build, review and release a code change the same way in every repo.",
+  "author": {
+    "name": "Maintainer"
+  }
+}
