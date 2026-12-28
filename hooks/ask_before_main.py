@@ -5,52 +5,88 @@ It reads the command as written, so it misses pushes inside scripts and aliases.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
 MAIN = {"main", "master"}
-REDIRECT = r"\d*[<>]+&?\s*[^\s;&|]*"
-BEFORE_GIT = r"(\w+=\S*|then|do|else)$"
+SEPARATORS = ";&|()\n"
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2$", re.S | re.M)
+BEFORE_GIT = re.compile(r"(\w+=.*|if|then|else|while|until|do|!|timeout|\d+[smh]?)$", re.S)
+REDIRECT_OR_COMMENT = re.compile(r"#|\d*[<>]")
+CURRENT_BRANCH = re.compile(r"HEAD$|\$$|\$\(git (branch|rev-parse) ")
+
+
+def split(command):
+    """Yields the words of each simple command, and the separator after it."""
+    command = HEREDOC.sub(r"\3", command.replace("\\\n", " ")) + "\n"
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:  # an apostrophe in a comment looks like an open quote
+        tokens = re.findall(r"[;&|()\n]+|[^\s;&|()]+", re.sub("['\"]", "", command))
+    words = []
+    for token in tokens:
+        if token.strip(SEPARATORS):
+            words.append(token)
+        else:
+            yield words, token
+            words = []
 
 
 def pushes_to_main(command, folder):
-    branch = None  # known only once the command itself switches branch
-    command = re.sub(REDIRECT, " ", command.replace("\\\n", " "))
-    for part in re.split(r"[;&|()\n]+", command):
-        words = [word.strip("'\"") for word in part.split()]
-        while words and re.match(BEFORE_GIT, words[0]):
+    switched = {}  # the branch that the command itself switches each repo to
+    outside = folder
+    for words, separator in split(command):
+        while words and BEFORE_GIT.match(words[0]):
             words.pop(0)
         if words[:1] == ["cd"]:
-            folder = os.path.join(folder, *words[1:2])
-        if not words or os.path.basename(words.pop(0)) != "git":
-            continue
-        where = folder
-        while words and words[0].startswith("-"):
-            if words.pop(0) in ("-C", "-c") and words:
-                value = words.pop(0)
-                where = os.path.join(folder, value) if "=" not in value else where
-        verb, flags = words[:1], {word for word in words if word.startswith("-")}
-        names = [word for word in words[1:] if word not in flags]
-        if verb in (["checkout"], ["switch"]) and names and "--" not in flags:
-            branch = names[0]
-        if verb != ["push"] or flags & {"-n", "--dry-run"}:
-            continue
-        if flags & {"--all", "--branches", "--mirror"}:
+            folder = go(folder, *words[1:2])
+        elif words[:1] == ["git"] and git_pushes_to_main(words[1:], folder, switched):
             return True
-        targets = [name.split(":")[-1].lstrip("+") for name in names[1:]]
-        if not targets and "--tags" not in flags:
-            targets = ["HEAD"]
-        for target in targets:
-            if target in ("HEAD", "@") or "$" in target:
-                target = branch or current_branch(where)
-            if target.removeprefix("refs/heads/") in MAIN:
-                return True
+        if "(" in separator:
+            outside = folder
+        if ")" in separator:
+            folder = outside
     return False
 
 
-def current_branch(folder):
-    git = ["git", "-C", os.path.expanduser(folder), "branch", "--show-current"]
-    return subprocess.run(git, capture_output=True, text=True).stdout.strip()
+def git_pushes_to_main(words, folder, switched):
+    while words and words[0] in ("-C", "-c"):
+        if words[0] == "-C":
+            folder = go(folder, *words[1:2])
+        words = words[2:]
+    end = next((i for i, word in enumerate(words) if REDIRECT_OR_COMMENT.match(word)), None)
+    verb, words = words[:1], words[1:end]
+    flags = {word for word in words if word.startswith("-")}
+    names = [word for word in words if word not in flags]
+    if verb in (["checkout"], ["switch"]):
+        repo = git(folder, "rev-parse", "--show-toplevel")
+        if "-" in flags:
+            switched.pop(repo, None)
+        elif flags & {"-b", "-B", "-c", "-C"} or (
+            len(names) == 1 and not os.path.exists(os.path.join(folder, names[0]))
+        ):
+            switched[repo] = names[0]
+    if verb != ["push"] or flags & {"-n", "--dry-run"}:
+        return False
+    targets = [name.split(":")[-1].lstrip("+") for name in names[1:]]
+    if not targets and "--tags" not in flags:
+        targets = ["HEAD"]
+    if any(CURRENT_BRANCH.match(target) for target in targets):
+        repo = git(folder, "rev-parse", "--show-toplevel")
+        targets.append(switched.get(repo) or git(folder, "branch", "--show-current"))
+    return bool(flags & {"--all", "--mirror"} or MAIN & {t.removeprefix("refs/heads/") for t in targets})
+
+
+def go(folder, path=""):
+    path = os.path.join(folder, os.path.expandvars(os.path.expanduser(path)))
+    return path if os.path.isdir(path) else folder
+
+
+def git(folder, *args):
+    return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True).stdout.strip()
 
 
 if __name__ == "__main__":

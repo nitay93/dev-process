@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(git *)",
+            "if": "Bash(*git*push*)",
             "command": "python3",
             "args": ["-I", "${CLAUDE_PLUGIN_ROOT}/hooks/ask_before_main.py"],
             "timeout": 10

@@ -1,5 +1,6 @@
 """Runs the hook on commands in real git repos: python3 tests/test_ask_before_main.py"""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -18,40 +19,69 @@ ASKS = {
         "git push origin --delete main",
         "git push origin feature main",
         "git push --all",
+        "git push --mirror",
         "git add . && git commit -m 'it is done' && git push origin main 2>&1 | tail -5",
         "git checkout main && git merge feature && git push",
+        "git switch main && git push",
+        "git checkout main && cd . && git push",
         "cd ../on-main && git push",
+        "cd ~/'on-main' && git push",
         "git -C ../on-main push",
-        "GIT_TRACE=0 git push origin main",
-        "if true; then git push origin main; fi",
+        "git -C $HOME/on-main push",
+        "GIT_SSH_COMMAND='ssh -i key' git push origin main",
+        "if git push origin main; then echo done; fi",
+        "if true; then timeout 60 git push origin main; fi",
+        "until git push origin main; do sleep 2; done",
+        "while ! git push origin main; do sleep 2; done",
+        "for i in 1 2; do git push origin main; done",
+        "if false; then true; else git push origin main; fi",
+        "cd ../on-main && (git pull) && git push",
         "git push \\\n  origin main",
+        "# don't wait\ngit push origin 'main'",
     ],
     "on-main": [
         "git push",
         "git push > /dev/null 2>&1",
         "git push origin",
-        "git -c push.default=current push",
-        "git checkout -- notes.txt && git push",
         "git push origin HEAD",
         'git push origin "$(git branch --show-current)"',
+        'git push origin "$(git rev-parse --abbrev-ref HEAD)"',
+        "git push origin $(git rev-parse --abbrev-ref HEAD)",
+        "git -c push.default=current push",
+        "git checkout -- notes.txt && git push",
+        "git checkout notes.txt && git push",
+        "git checkout HEAD notes.txt && git push",
+        'cd "$(git rev-parse --show-toplevel)" && git push',
     ],
 }
 STAYS_QUIET = {
     "feature": [
         "git push",
         "git push -u origin feature 2>&1",
+        "git push -u origin feature # then open a pull request against main",
         "git push --force-with-lease origin feature",
         "git push origin HEAD",
         'git push -u origin "$(git branch --show-current)"',
         "git push origin main-menu fix/main",
         "git push -n origin main",
-        "git commit -m 'never git push origin main' && git push",
+        "git push --dry-run origin main",
+        "git commit -m 'docs; git push origin main' && git push",
+        "git commit -m \"$(cat <<'EOF'\nAsk \"first\"\n\ngit push origin main\nEOF\n)\" && git push",
+        "cat > notes.txt <<'EOF'\ngit push origin main\nEOF\ngit add notes.txt",
+        "git checkout main notes.txt && git push",
+        "git checkout main && git pull && git checkout - && git push",
+        "git -C ../on-main checkout main && git push",
+        "(cd ../on-main && git pull) && git push",
         "git pull origin main && git push",
         "git log main",
     ],
     "on-main": [
         "git checkout -b new && git commit -m \"it's new\" && git push -u origin HEAD",
+        "git switch -c new && git push",
+        "git checkout -b new origin/main && git push",
         "git push origin v1:refs/tags/v1",
+        'git tag "v$V" && git push origin "v$V"',
+        'for b in one two; do git push origin --delete "$b"; done',
         "git push --tags",
         "cd ../feature && git push",
         "git status",
@@ -66,11 +96,12 @@ class AskBeforeMain(unittest.TestCase):
         self.top = Path(temp.name)
         subprocess.run(["git", "init", "-q", "-b", "feature", self.top / "feature"], check=True)
         subprocess.run(["git", "init", "-q", "-b", "main", self.top / "on-main"], check=True)
+        (self.top / "on-main/notes.txt").touch()
 
     def decision(self, folder, command):
         call = {"tool_input": {"command": command}, "cwd": str(self.top / folder)}
         done = subprocess.run([sys.executable, "-I", HOOK], input=json.dumps(call),
-                              capture_output=True, text=True, check=True)
+                              env={**os.environ, "HOME": str(self.top)}, capture_output=True, text=True, check=True)
         return done.stdout and json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"]
 
     def check(self, commands, expected):

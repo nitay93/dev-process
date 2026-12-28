@@ -8,7 +8,7 @@
     {
       "name": "dev-process",
       "source": "./",
-      "description": "A ship-change skill for code changes, the same in every repo"
+      "description": "A ship-change skill for code changes, and a prompt before a push to main"
     }
   ]
 }

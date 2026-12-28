@@ -1,7 +1,7 @@
 {
   "name": "dev-process",
   "displayName": "Dev process",
-  "description": "Plan, build, review and release a code change the same way in every repo.",
+  "description": "Plan, build, review and release a code change the same way in every repo, and ask before a push to main.",
   "author": {
     "name": "Maintainer"
   }
