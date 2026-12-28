@@ -12,19 +12,21 @@ import sys
 MAIN = {"main", "master"}
 SEPARATORS = ";&|()\n"
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2$", re.S | re.M)
-BEFORE_GIT = re.compile(r"(\w+=.*|if|then|else|while|until|do|!|timeout|\d+[smh]?)$", re.S)
+BEFORE_GIT = re.compile(r"(\w+=.*|if|then|else|while|until|do|!|\{|timeout|\d+[smh]?)$", re.S)
 REDIRECT_OR_COMMENT = re.compile(r"#|\d*[<>]")
-CURRENT_BRANCH = re.compile(r"HEAD$|\$$|\$\(git (branch|rev-parse) ")
+CURRENT_BRANCH = re.compile(r"\$\(git (branch --show-current|rev-parse --abbrev-ref HEAD)\)")
+VARIABLE = re.compile(r"\$(\w+)|\$\{(\w+)\}")
 
 
 def split(command):
     """Yields the words of each simple command, and the separator after it."""
     command = HEREDOC.sub(r"\3", command.replace("\\\n", " ")) + "\n"
+    command = re.sub(r"^\s*#.*", "", CURRENT_BRANCH.sub("HEAD", command), flags=re.M)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
         tokens = list(lexer)
-    except ValueError:  # an apostrophe in a comment looks like an open quote
+    except ValueError:  # an apostrophe in a comment at the end of a line
         tokens = re.findall(r"[;&|()\n]+|[^\s;&|()]+", re.sub("['\"]", "", command))
     words = []
     for token in tokens:
@@ -37,10 +39,13 @@ def split(command):
 
 def pushes_to_main(command, folder):
     switched = {}  # the branch that the command itself switches each repo to
+    variables = dict(os.environ)
     outside = folder
     for words, separator in split(command):
+        words = [VARIABLE.sub(lambda m: variables.get(m[1] or m[2], m[0]), word) for word in words]
         while words and BEFORE_GIT.match(words[0]):
-            words.pop(0)
+            name, _, value = words.pop(0).partition("=")
+            variables[name] = value
         if words[:1] == ["cd"]:
             folder = go(folder, *words[1:2])
         elif words[:1] == ["git"] and git_pushes_to_main(words[1:], folder, switched):
@@ -65,8 +70,8 @@ def git_pushes_to_main(words, folder, switched):
         repo = git(folder, "rev-parse", "--show-toplevel")
         if "-" in flags:
             switched.pop(repo, None)
-        elif flags & {"-b", "-B", "-c", "-C"} or (
-            len(names) == 1 and not os.path.exists(os.path.join(folder, names[0]))
+        elif flags & {"-b", "-B", "-c", "-C", "--create"} or (
+            len(names) == 1 and "--" not in flags and not os.path.exists(os.path.join(folder, names[0]))
         ):
             switched[repo] = names[0]
     if verb != ["push"] or flags & {"-n", "--dry-run"}:
@@ -74,15 +79,14 @@ def git_pushes_to_main(words, folder, switched):
     targets = [name.split(":")[-1].lstrip("+") for name in names[1:]]
     if not targets and "--tags" not in flags:
         targets = ["HEAD"]
-    if any(CURRENT_BRANCH.match(target) for target in targets):
+    if "HEAD" in targets:
         repo = git(folder, "rev-parse", "--show-toplevel")
         targets.append(switched.get(repo) or git(folder, "branch", "--show-current"))
     return bool(flags & {"--all", "--mirror"} or MAIN & {t.removeprefix("refs/heads/") for t in targets})
 
 
 def go(folder, path=""):
-    path = os.path.join(folder, os.path.expandvars(os.path.expanduser(path)))
-    return path if os.path.isdir(path) else folder
+    return folder if "$" in path else os.path.join(folder, os.path.expanduser(path))
 
 
 def git(folder, *args):
