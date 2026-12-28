@@ -2,6 +2,8 @@
 
 A Claude Code plugin with one skill, `ship-change`. It runs a code change the same way in every repo: plan, build, fresh review, release, learn.
 
+It also makes Claude Code ask you before it pushes straight to `main` or `master`. Where nobody can answer, as in a scheduled run, the push is refused. This needs Python 3.9 or later.
+
 ## Install
 
 **For your Claude account:** in your claude.ai plugin settings, add this repo as a marketplace, then add **Dev process**.
