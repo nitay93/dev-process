@@ -8,7 +8,7 @@ description: Run a code change for the owner, from request to release. Use when 
 Turn what the owner wants into shipped work, using as little of their attention as you can. You plan and build. Fresh agents review, and you start them without asking.
 
 1. **Plan.** Know the outcome they want. Ask only about choices that are costly to undo or that users will notice, all together, with your recommendation first. Put long questions in the chat, not in a question widget.
-2. **Build** on a branch and open a pull request. Give each unrelated change its own agent and pull request. Make sure each new test can fail: break the code it covers, see the test fail, then restore the code. Run fast tests as you go, and slow ones once, after review.
+2. **Build.** Read [review.md](review.md) and the project's own `.claude/review.md` if it has one, and build to their standard. Work on a branch and open a pull request. Give each unrelated change its own agent and pull request. Make sure each new test can fail: break the code it covers, see the test fail, then restore the code. Run fast tests as you go, and slow ones once, after review.
 3. **Review** in rounds. Skip this only if the change is just wording or a small style tweak.
    - Each round, start two new agents on the same commit of the pull request. Give both the goal, [review.md](review.md) and the project's own `.claude/review.md` if it has one, but not your reasoning or each other's findings. Post what they find on the pull request.
    - Judge each finding yourself, because reviewers can miss context. Fix the real ones, and dismiss the rest with a one-line reason on the pull request.
