@@ -1,6 +1,6 @@
 """Makes Claude Code ask the user before a command pushes straight to main.
 
-It reads the command as written, so it misses pushes inside scripts and aliases.
+It reads the command as written, so it can miss one, such as a push inside a script.
 """
 import json
 import os
@@ -21,7 +21,7 @@ VARIABLE = re.compile(r"\$(\w+)|\$\{(\w+)\}")
 def split(command):
     """Yields the words of each simple command, and the separator after it."""
     command = HEREDOC.sub(r"\3", command.replace("\\\n", " ")) + "\n"
-    command = re.sub(r"^\s*#.*", "", CURRENT_BRANCH.sub("HEAD", command), flags=re.M)
+    command = re.sub(r"^\s*# .*", "", CURRENT_BRANCH.sub("HEAD", command), flags=re.M)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
@@ -48,6 +48,8 @@ def pushes_to_main(command, folder):
             variables[name] = value
         if words[:1] == ["cd"]:
             folder = go(folder, *words[1:2])
+        elif words[:3] == ["gh", "pr", "checkout"]:
+            switched[git(folder, "rev-parse", "--show-toplevel")] = "the pull request's branch"
         elif words[:1] == ["git"] and git_pushes_to_main(words[1:], folder, switched):
             return True
         if "(" in separator:
